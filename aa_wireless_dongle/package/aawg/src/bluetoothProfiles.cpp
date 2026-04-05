@@ -34,6 +34,14 @@ public:
         int fd_flags = fcntl(m_fd, F_GETFL);
         fcntl(m_fd, F_SETFL, fd_flags & ~O_NONBLOCK);
 
+        // Set a timeout for the socket
+        struct timeval tv;
+        tv.tv_sec = 5;
+        tv.tv_usec = 0;
+        if (setsockopt(m_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) < 0) {
+            Logger::instance()->info("Error setting timeout on bluetooth socket: %s\n", strerror(errno));
+        }
+
         WifiInfo wifiInfo = Config::instance()->getWifiInfo();
 
         Logger::instance()->info("Sending WifiStartRequest (ip: %s, port: %d)\n", wifiInfo.ipAddress.c_str(), wifiInfo.port);
