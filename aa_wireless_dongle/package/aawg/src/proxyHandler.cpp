@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <string.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <sys/poll.h>
 #include <thread>
@@ -27,6 +28,27 @@ ssize_t AAWProxy::readFully(int fd, unsigned char *buffer, size_t nbyte) {
 
         if (len <= 0) {
             // Error, cannot read more.
+            return len;
+        }
+
+        buffer += len;
+        remaining_bytes -= len;
+    }
+
+    return nbyte;
+}
+
+
+
+
+
+
+ssize_t AAWProxy::writeFully(int fd, const unsigned char *buffer, size_t nbyte) {
+    size_t remaining_bytes = nbyte;
+    while (remaining_bytes > 0) {
+        ssize_t len = write(fd, buffer, remaining_bytes);
+
+        if (len <= 0) {
             return len;
         }
 
@@ -117,7 +139,7 @@ void AAWProxy::forward(ProxyDirection direction, std::atomic<bool>& should_exit)
         }
 
         // Write
-        ssize_t wlen = write(write_fd, buffer, len);
+        ssize_t wlen = writeFully(write_fd, buffer, len);
 
         if (wlen <= 0) {
             // Start logging read/write details if there is an error.
@@ -129,6 +151,10 @@ void AAWProxy::forward(ProxyDirection direction, std::atomic<bool>& should_exit)
 
         if (wlen < 0) {
             Logger::instance()->info("Write to %s failed: %s\n", write_name.c_str(), strerror(errno));
+            break;
+        }
+        else if (wlen != len) {
+            Logger::instance()->info("Partial write to %s: wrote %d of %d bytes\n", write_name.c_str(), wlen, len);
             break;
         }
         else if (should_exit) {
@@ -187,8 +213,15 @@ void AAWProxy::handleClient(int server_sock) {
     };
 
     if (setsockopt(m_tcp_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv))) {
-        Logger::instance()->info("setsockopt failed: %s\n", strerror(errno));
-        return;
+        Logger::instance()->info("setsockopt SO_RCVTIMEO failed: %s\n", strerror(errno));
+    }
+    if (setsockopt(m_tcp_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv))) {
+        Logger::instance()->info("setsockopt SO_SNDTIMEO failed: %s\n", strerror(errno));
+    }
+
+    int tcp_no_delay = 1;
+    if (setsockopt(m_tcp_fd, IPPROTO_TCP, TCP_NODELAY, &tcp_no_delay, sizeof(tcp_no_delay))) {
+        Logger::instance()->info("setsockopt TCP_NODELAY failed: %s\n", strerror(errno));
     }
 
     // Setup signal handler
